@@ -6,27 +6,32 @@ import android.os.Bundle;
 import android.os.SystemClock;
 
 public final class DashApplication extends Application implements Application.ActivityLifecycleCallbacks {
+    private static final Object POWER_LOCK=new Object();
     private static volatile int visible;
     private static volatile long rotationUntil;
-    private static DashApplication instance;
+    private static volatile DashApplication instance;
     private ChargerGrace chargerGrace;
     private android.content.SharedPreferences powerPrefs;
-    public static synchronized long chargerSecondsLeft() {
-        return Math.max(0, (ChargerGrace.TIMEOUT_MS-instance.chargerGrace.elapsed(false,SystemClock.elapsedRealtime())+999)/1000);
+    public static long chargerSecondsLeft() {
+        synchronized(POWER_LOCK){return (instance.chargerGrace.remainingMs(SystemClock.elapsedRealtime())+999)/1000;}
     }
-    public static synchronized RecordingGate.Result recordingGate(android.content.Intent battery, boolean visible, boolean activeRide) {
+    public static RecordingGate.Result recordingGate(android.content.Intent battery, boolean visible, boolean activeRide) {
+      synchronized(POWER_LOCK) {
         boolean plugged = battery != null && battery.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0;
         int percent = battery == null ? -1 : RecordingGate.batteryPercent(battery.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1), battery.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,-1));
         long now = SystemClock.elapsedRealtime();
         instance.observePower(plugged, now);
         return RecordingGate.recording(plugged, percent, visible, activeRide, instance.chargerGrace.elapsed(plugged, now));
+      }
     }
-    private synchronized void observePower(boolean plugged, long now) {
+    private void observePower(boolean plugged, long now) {
+      synchronized(POWER_LOCK) {
         long since = chargerGrace.observe(plugged, now);
-        if (powerPrefs.getLong("since", -2) != since) powerPrefs.edit().putLong("since", since).commit();
+        if (powerPrefs.getLong("since", -2) != since) powerPrefs.edit().putLong("since", since).apply();
+      }
     }
-    public static synchronized boolean isVisible() {
-        return visible > 0 || SystemClock.elapsedRealtime() < rotationUntil;
+    public static boolean isVisible() {
+        synchronized(POWER_LOCK){return visible > 0 || SystemClock.elapsedRealtime() < rotationUntil;}
     }
     @Override public void onCreate() {
         super.onCreate(); RideAppearance.install(this); instance = this;
@@ -42,10 +47,10 @@ public final class DashApplication extends Application implements Application.Ac
         }, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
         DashSettings.migrateMusicSafeAudio(this); registerActivityLifecycleCallbacks(this);
     }
-    @Override public synchronized void onActivityStarted(Activity activity) { visible++; rotationUntil = 0; }
-    @Override public synchronized void onActivityStopped(Activity activity) {
-        visible = Math.max(0, visible - 1);
-        if (activity.isChangingConfigurations()) rotationUntil = SystemClock.elapsedRealtime() + 3000;
+    @Override public void onActivityStarted(Activity activity) { synchronized(POWER_LOCK){visible++; rotationUntil = 0;} }
+    @Override public void onActivityStopped(Activity activity) {
+        synchronized(POWER_LOCK){visible = Math.max(0, visible - 1);
+        if (activity.isChangingConfigurations()) rotationUntil = SystemClock.elapsedRealtime() + 3000;}
     }
     @Override public void onActivityCreated(Activity a, Bundle b) { ScreenChrome.apply(a.getWindow(), a instanceof DashboardActivity); }
     @Override public void onActivityResumed(Activity a) { ScreenChrome.apply(a.getWindow(), a instanceof DashboardActivity); }

@@ -25,6 +25,12 @@ public class ChargerGraceTest {
     @Test public void rollbackFailsToNewBudgetRatherThanNegativeTime() {
         assertEquals(0,new ChargerGrace(900000).elapsed(false,100));
     }
+    @Test public void remainingBudgetIsReadOnly() {
+        ChargerGrace grace=new ChargerGrace(1000);
+        assertEquals(299000,grace.remainingMs(2000));
+        assertEquals(298000,grace.remainingMs(3000));
+        assertEquals(1000,grace.elapsed(false,2000));
+    }
     @Test public void heavyWorkKeepsItsReserve() {
         assertEquals(BATTERY_TOO_LOW, RecordingGate.evaluate(false,30,true,false));
         assertEquals(ALLOWED, RecordingGate.evaluate(false,50,true,false));

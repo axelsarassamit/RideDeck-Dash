@@ -8,7 +8,7 @@ import android.view.Surface;
 import java.util.*;
 final class AlignmentPreview {
  final Context context;final HandlerThread thread=new HandlerThread("DashAlignment");Handler handler;
- final List<CameraDevice> cameras=new ArrayList<>();final List<ImageReader> readers=new ArrayList<>();volatile boolean closed;
+ final List<CameraDevice> cameras=new ArrayList<>();final List<CameraCaptureSession> sessions=new ArrayList<>();final List<ImageReader> readers=new ArrayList<>();volatile boolean closed;
  boolean reported;
  private void failure(String message){if(closed)return;PreviewFrames.message=message;if(!reported){reported=true;FailureHistory.add(context,FailureHistory.Event.CAMERA_PREVIEW);}}
  AlignmentPreview(Context c){context=c;thread.start();handler=new Handler(thread.getLooper());}
@@ -30,8 +30,8 @@ final class AlignmentPreview {
    },handler);}
  }catch(Exception e){failure(e.getMessage());}});}
  void configure(CameraDevice camera,Surface surface){try{camera.createCaptureSession(Collections.singletonList(surface),new CameraCaptureSession.StateCallback(){
-  public void onConfigured(CameraCaptureSession session){if(closed){session.close();return;}try{CaptureRequest.Builder r=camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);r.addTarget(surface);CameraCharacteristics c=context.getSystemService(CameraManager.class).getCameraCharacteristics(camera.getId());String label=Objects.equals(c.get(CameraCharacteristics.LENS_FACING),CameraCharacteristics.LENS_FACING_BACK)?"rear":"front";CameraFocus.apply(r,c,new DashSettings(context),label);session.setRepeatingRequest(r.build(),null,handler);}catch(Exception e){failure("Camera view unavailable");}}
+  public void onConfigured(CameraCaptureSession session){if(closed){session.close();return;}sessions.add(session);try{CaptureRequest.Builder r=camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);r.addTarget(surface);CameraCharacteristics c=context.getSystemService(CameraManager.class).getCameraCharacteristics(camera.getId());String label=Objects.equals(c.get(CameraCharacteristics.LENS_FACING),CameraCharacteristics.LENS_FACING_BACK)?"rear":"front";CameraFocus.apply(r,c,new DashSettings(context),label);session.setRepeatingRequest(r.build(),null,handler);}catch(Exception e){failure("Camera view unavailable");}}
   public void onConfigureFailed(CameraCaptureSession s){s.close();failure("Camera view configuration unavailable");}
  },handler);}catch(Exception e){failure("Camera view unavailable");}}
- void close(Runnable after){closed=true;handler.post(()->{for(CameraDevice c:cameras)c.close();for(ImageReader r:readers)r.close();thread.quitSafely();if(after!=null)new Handler(Looper.getMainLooper()).postDelayed(after,300);});}
+ void close(Runnable after){closed=true;handler.post(()->{for(CameraCaptureSession s:sessions){try{s.stopRepeating();s.abortCaptures();}catch(Exception ignored){}s.close();}sessions.clear();for(CameraDevice c:cameras)c.close();cameras.clear();for(ImageReader r:readers)r.close();readers.clear();thread.quitSafely();if(after!=null)new Handler(Looper.getMainLooper()).postDelayed(after,300);});}
 }

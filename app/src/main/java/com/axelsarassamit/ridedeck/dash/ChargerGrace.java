@@ -14,4 +14,8 @@ final class ChargerGrace {
         long since = observe(plugged, now);
         return plugged ? 0 : now - since;
     }
+    synchronized long remainingMs(long now) {
+        if(disconnectedSince<0 || disconnectedSince>now)return TIMEOUT_MS;
+        return Math.max(0,TIMEOUT_MS-(now-disconnectedSince));
+    }
 }

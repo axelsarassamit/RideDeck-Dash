@@ -76,7 +76,7 @@ final class SocialComposition {
         String music=recipe.text("studio_music","");
         if(!music.isEmpty()){
             Uri uri=Uri.parse(music);if(!"content".equals(uri.getScheme()))throw new IOException("Choose music again");
-            long musicMs;try(android.media.MediaMetadataRetriever r=new android.media.MediaMetadataRetriever()){r.setDataSource(c,uri);musicMs=Long.parseLong(r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));}
+            long musicMs;try(android.media.MediaMetadataRetriever r=new android.media.MediaMetadataRetriever()){r.setDataSource(c,uri);musicMs=DurationMetadata.parseMillis(r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));}
             long end=Math.min(p.durationMs(),musicMs);if(end<500)throw new IOException("Music file is too short");
             MediaItem media=new MediaItem.Builder().setUri(uri).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(end).build()).build();
             EditedMediaItem item=new EditedMediaItem.Builder(media).setDurationUs(musicMs*1000).setRemoveVideo(true)

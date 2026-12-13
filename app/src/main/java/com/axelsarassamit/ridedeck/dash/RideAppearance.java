@@ -33,12 +33,13 @@ public final class RideAppearance implements Application.ActivityLifecycleCallba
     public static void install(Application app) { update(app); app.registerActivityLifecycleCallbacks(new RideAppearance()); }
     public static void refresh() { MAIN.post(() -> {
         for(Activity a : new java.util.ArrayList<>(rendered.keySet())) {
-            if(a != null && !a.isFinishing() && !a.isDestroyed() && !key(a).equals(rendered.get(a))) {
+            if(a != null && !a.isFinishing() && !a.isDestroyed() && !shouldDeferRecreate(a instanceof DeferRecreate && ((DeferRecreate)a).isBusy()) && !key(a).equals(rendered.get(a))) {
                 // Mark before recreating so concurrent provider updates do not queue duplicate recreations.
                 rendered.put(a,key(a)); a.recreate();
             }
         }
     }); }
+    static boolean shouldDeferRecreate(boolean busy) { return busy; }
     public static void show(Activity a) {
         new AlertDialog.Builder(a).setTitle("Appearance")
             .setSingleChoiceItems(MODES,Math.max(0,Math.min(2,mode(a))),(dialog,which) -> {

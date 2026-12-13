@@ -127,7 +127,7 @@ public final class RecordingService extends Service {
             state = "Android blocked recording. Keep RideDeck visible and try Start again."; stopping = true;
             android.util.Log.w("RideDeckDash", "Foreground recording start denied", error); rejectStart(id); return START_NOT_STICKY;
         }
-        running = true; stopping = false; state = "Starting cameras";
+        finalizing = false; running = true; stopping = false; state = "Starting cameras";
         capturing = false;
         registerReceiver(battery, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         worker.post(() -> begin(intent == null ? "dual" : intent.getStringExtra("mode")));
@@ -242,7 +242,7 @@ public final class RecordingService extends Service {
         try { unregisterReceiver(battery); } catch (IllegalArgumentException ignored) {}
         if (wake != null && wake.isHeld()) wake.release();
         if(headsetRoute!=null){headsetRoute.close();headsetRoute=null;}
-        capturing=false; running=false; state=reason; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
+        capturing=false; finalizing=false; running=false; state=reason; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
     }
     @Override public void onDestroy() {
         if(currentService==this) currentService=null;
@@ -472,13 +472,15 @@ public final class RecordingService extends Service {
         }
         void close() {
             // Keep camera frames flowing until the recorder drains and finalizes its MP4.
-            if (recorder != null) {
-                if (recording) try { recorder.stop(); ClipStore.mark(current, ".ready"); event("file_finalized", current, null); } catch (Exception ignored) { FailureHistory.add(RecordingService.this,FailureHistory.Event.CLIP_FINALIZATION); /* Retain unverified output. */ }
-                recorder.release();
-            }
-            if (session != null) { try { session.stopRepeating(); session.abortCaptures(); } catch (Exception ignored) {} session.close(); }
-            if (camera != null) camera.close();
-            if(view!=null)view.close();
+            CameraResourceTeardown.close(
+                recorder != null && recording ? () -> { try { recorder.stop(); ClipStore.mark(current, ".ready"); event("file_finalized", current, null); } catch (Exception ignored) { FailureHistory.add(RecordingService.this,FailureHistory.Event.CLIP_FINALIZATION); } recording=false; } : null,
+                session == null ? null : () -> { try { session.stopRepeating(); } catch (Exception ignored) {} },
+                session == null ? null : () -> { try { session.abortCaptures(); } catch (Exception ignored) {} },
+                session == null ? null : () -> session.close(),
+                recorder == null ? null : () -> recorder.release(),
+                camera == null ? null : () -> camera.close(),
+                view == null ? null : () -> view.close());
+            session=null;recorder=null;camera=null;view=null;
         }
     }
     private void updateCameraStatus() {
