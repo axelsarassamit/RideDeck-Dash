@@ -49,7 +49,7 @@ final class SocialProject {
     private static final Map<String,Long> durations=new LinkedHashMap<String,Long>(64,.75f,true){protected boolean removeEldestEntry(Map.Entry<String,Long> e){return size()>128;}};
     static long duration(File f)throws Exception {
         String key=f.getCanonicalPath()+":"+f.length()+":"+f.lastModified();synchronized(durations){Long hit=durations.get(key);if(hit!=null)return hit;}
-        try(MediaMetadataRetriever r=new MediaMetadataRetriever()) { r.setDataSource(f.getPath());long value=Long.parseLong(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));if(value<=0)throw new IOException("Video has no duration");synchronized(durations){durations.put(key,value);}return value; }
+        try(MediaMetadataRetriever r=new MediaMetadataRetriever()) { r.setDataSource(f.getPath());long value=DurationMetadata.parseMillis(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));synchronized(durations){durations.put(key,value);}return value; }
     }
     long durationMs(){long n=0;for(Clip c:clips)n+=c.lengthMs();return n;}
     Bundle bundle() {

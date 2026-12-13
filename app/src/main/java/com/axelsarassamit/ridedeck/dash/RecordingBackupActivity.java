@@ -14,8 +14,9 @@ import java.util.*;
 import org.json.*;
 
 /** Explicit local backup of original clips overlapping a chosen time window. */
-public final class RecordingBackupActivity extends Activity {
-    EditText day,from,to;CheckBox rear;TextView status;Button save;volatile boolean cancelled;
+public final class RecordingBackupActivity extends Activity implements DeferRecreate {
+    EditText day,from,to;CheckBox rear;TextView status;Button save;volatile boolean cancelled,backupRunning;
+    @Override public boolean isBusy(){return backupRunning;}
     @Override public void onCreate(Bundle state){RideAppearance.prepare(this); super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout page=DashUi.page(this);ScrollView scroll=new ScrollView(this);scroll.addView(page);setContentView(scroll);
@@ -38,14 +39,17 @@ public final class RecordingBackupActivity extends Activity {
         try{SimpleDateFormat parser=new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.ROOT);parser.setLenient(false);start=parse(parser,day.getText()+" "+from.getText());end=parse(parser,day.getText()+" "+to.getText());if(end<=start)throw new IllegalArgumentException();}
         catch(Exception error){status.setText("Enter a valid date and a later end time, for example 2026-10-13, 13:57, 16:51");return;}
         save.setEnabled(false);String folder="Download/RideDeckDash/Backup-"+System.currentTimeMillis();status.setText("Finding original clips…");
+        backupRunning=true;
         new Thread(()->{try{
-            List<File> chosen=new ArrayList<>();Set<File> rides=new LinkedHashSet<>();long bytes=0;JSONArray manifest=new JSONArray();
+            List<File> chosen=new ArrayList<>();Set<File> rides=new LinkedHashSet<>();long bytes=0;JSONArray manifest=new JSONArray(),skipped=new JSONArray();
             for(File clip:new ClipStore(this).clips()){
                 if(cancelled||RecordingService.running||RecordingService.finalizing||!power())throw new IOException("Backup cancelled or recording/power state changed");
                 if(!ClipStore.finalized(clip)||rearOnly&&!clip.getName().startsWith("rear-"))continue;
                 long finish=clip.lastModified();if(finish<=start)continue;
-                long duration=0;MediaMetadataRetriever reader=new MediaMetadataRetriever();
-                try{reader.setDataSource(clip.getPath());duration=Long.parseLong(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));}finally{reader.release();}
+                long duration;MediaMetadataRetriever reader=new MediaMetadataRetriever();
+                try{reader.setDataSource(clip.getPath());duration=DurationMetadata.parseMillis(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));}
+                catch(Exception corrupt){skipped.put(new JSONObject().put("file",clip.getName()).put("reason","Unreadable or missing duration metadata"));continue;}
+                finally{runCatchingRelease(reader);}
                 if(finish-duration>=end)continue;
                 chosen.add(clip);rides.add(clip.getParentFile());bytes+=clip.length();
                 manifest.put(new JSONObject().put("ride",clip.getParentFile().getName()).put("file",clip.getName()).put("bytes",clip.length()).put("modified_ms",finish).put("duration_ms",duration));
@@ -54,12 +58,13 @@ public final class RecordingBackupActivity extends Activity {
             if(getFilesDir().getUsableSpace()<bytes+256L*1024*1024)throw new IOException("Not enough phone space for complete copies");
             int done=0;for(File clip:chosen){copy(clip,folder,"Dash-"+clip.getParentFile().getName()+"-"+clip.getName(),"video/mp4");final int count=++done,total=chosen.size();runOnUiThread(()->status.setText("Copied "+count+" / "+total+" originals"));}
             for(File ride:rides){File route=new File(ride,"route.csv");if(route.isFile())copy(route,folder,"Dash-"+ride.getName()+"-route.csv","text/csv");}
-            JSONObject report=new JSONObject().put("start_ms",start).put("end_ms",end).put("timezone",TimeZone.getDefault().getID()).put("clips",manifest);
+            JSONObject report=new JSONObject().put("start_ms",start).put("end_ms",end).put("timezone",TimeZone.getDefault().getID()).put("clips",manifest).put("skipped",skipped);
             write(folder,"manifest.json","application/json",new ByteArrayInputStream(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             runOnUiThread(()->{if(!isDestroyed())status.setText("Backup saved: "+folder+"\n"+chosen.size()+" complete originals and available routes. Originals kept.");});
         }catch(Exception error){if(!cancelled&&!RecordingService.running&&!RecordingService.finalizing&&power())FailureHistory.add(this,FailureHistory.Event.BACKUP_EXPORT);runOnUiThread(()->{if(!isDestroyed())status.setText("Backup stopped: "+error.getMessage()+". Completed copies are kept; no originals were removed.");});}
-        finally{runOnUiThread(()->{if(!isDestroyed())save.setEnabled(true);});}},"DashOriginalBackup").start();
+        finally{backupRunning=false;runOnUiThread(()->{if(!isDestroyed())save.setEnabled(true);});}},"DashOriginalBackup").start();
     }
+    private static void runCatchingRelease(MediaMetadataRetriever reader){try{reader.release();}catch(Exception ignored){}}
     static long parse(SimpleDateFormat parser,String text)throws IOException{ParsePosition position=new ParsePosition(0);Date value=parser.parse(text,position);if(value==null||position.getIndex()!=text.length())throw new IOException("Invalid time");return value.getTime();}
     void copy(File file,String folder,String name,String type)throws IOException{try(InputStream in=new FileInputStream(file)){write(folder,name,type,in);}}
     void write(String folder,String name,String type,InputStream in)throws IOException{

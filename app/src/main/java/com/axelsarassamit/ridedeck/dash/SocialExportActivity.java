@@ -14,10 +14,11 @@ import java.util.*;
 
 /** Foreground sequential export. Completed batch copies survive cancellation of a later item. */
 @androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
-public final class SocialExportActivity extends Activity {
+public final class SocialExportActivity extends Activity implements DeferRecreate {
     SocialProject project;DashSettings recipe;Transformer transformer;File output;
     TextView progress;Button share;final ArrayList<Uri> saved=new ArrayList<>();
     final Handler handler=new Handler(Looper.getMainLooper());volatile boolean cancelled;boolean completed;int job;
+    @Override public boolean isBusy(){return !completed&&!cancelled;}
     @Override public void onCreate(Bundle state) {
         RideAppearance.prepare(this);super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout page=DashUi.page(this);ScrollView scroll=new ScrollView(this);scroll.addView(page);setContentView(scroll);
@@ -46,7 +47,7 @@ public final class SocialExportActivity extends Activity {
                     transformer=new Transformer.Builder(this).setPortraitEncodingEnabled(true).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
                         .setEncoderFactory(new DefaultEncoderFactory.Builder(this).setEnableFallback(false).setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(recipe.number("social_bitrate",8)*1000000).build()).build())
                         .addListener(new Transformer.Listener(){
-                            @Override public void onCompleted(Composition composition,ExportResult result){transformer=null;if(!cancelled)save(output,current);}
+                            @Override public void onCompleted(Composition composition,ExportResult result){transformer=null;File rendered=output;output=null;if(!cancelled&&rendered!=null)save(rendered,current);else if(rendered!=null)rendered.delete();}
                             @Override public void onError(Composition composition,ExportResult result,ExportException e){fail(FailureHistory.Event.EXPORT_RENDER,"Video "+(current+1)+" failed: "+e.getMessage(),e);}
                         }).build();
                     transformer.start(built.composition,output.getPath());

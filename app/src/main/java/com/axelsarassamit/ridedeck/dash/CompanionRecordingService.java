@@ -5,10 +5,13 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.*;
+import android.hardware.display.DisplayManager;
 
 /** Bound by a visible signed host with BIND_INCLUDE_CAPABILITIES. */
 public final class CompanionRecordingService extends Service {
-    private final Messenger messenger = new Messenger(new Handler(Looper.getMainLooper(), request -> {
+    private static final HandlerThread IPC_THREAD = startIpcThread();
+    private static HandlerThread startIpcThread(){HandlerThread thread=new HandlerThread("DashCompanionIpc");thread.start();return thread;}
+    private final Messenger messenger = new Messenger(new Handler(IPC_THREAD.getLooper(), request -> {
         Bundle result = new Bundle();
         result.putInt("protocolVersion", 1);
         try {
@@ -49,7 +52,7 @@ public final class CompanionRecordingService extends Service {
             Intent start = new Intent(this, RecordingService.class).setAction("START")
                 .setData(android.net.Uri.parse("ridedeck-dash://start/" + token))
                 .putExtra("startToken", token).putExtra("mode", settings.text("mode", "dual"))
-                .putExtra("rotation", getSystemService(android.view.WindowManager.class).getDefaultDisplay().getRotation());
+                .putExtra("rotation", displayRotation());
             result.putParcelable("startIntent", android.app.PendingIntent.getForegroundService(this, 0, start,
                 android.app.PendingIntent.FLAG_ONE_SHOT | android.app.PendingIntent.FLAG_IMMUTABLE));
             result.putBoolean("accepted", true);
@@ -61,6 +64,7 @@ public final class CompanionRecordingService extends Service {
         respond(request, result);
         return true;
     }));
+    private int displayRotation(){android.view.Display display=getSystemService(DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY);return display==null?android.view.Surface.ROTATION_0:display.getRotation();}
     private static void addFrame(Bundle result, String name, android.graphics.Bitmap bitmap, long at, long now) {
         if (bitmap == null || now - at > 4000 || at == 0) return;
         java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();

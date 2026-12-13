@@ -25,4 +25,13 @@ public class ClipStoreTest {
         assertFalse(ClipStore.finalized(clip));
         assertFalse(ClipStore.canRecycle(clip));
     }
+    @Test public void prunesOnlyOldUnprotectedSidecarsAndKeepsActiveOrUnfinishedRideFolders() throws Exception {
+        File root=files.newFolder("recordings");
+        File old=files.newFolder("recordings","old");File oldSidecar=new File(old,"gyro.csv");java.nio.file.Files.write(oldSidecar.toPath(),new byte[64]);
+        File active=files.newFolder("recordings","active");File activeSidecar=new File(active,"frames.csv");java.nio.file.Files.write(activeSidecar.toPath(),new byte[32]);
+        File unfinished=files.newFolder("recordings","unfinished");File partial=new File(unfinished,"rear-0001.mp4");java.nio.file.Files.write(partial.toPath(),new byte[16]);File protectedSidecar=new File(unfinished,"accel.csv");java.nio.file.Files.write(protectedSidecar.toPath(),new byte[16]);
+        old.setLastModified(1);active.setLastModified(2);unfinished.setLastModified(3);
+        assertEquals(64,ClipStore.pruneSidecars(root,active));
+        assertFalse(oldSidecar.exists());assertTrue(activeSidecar.exists());assertTrue(protectedSidecar.exists());assertTrue(partial.exists());
+    }
 }

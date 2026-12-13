@@ -68,11 +68,14 @@ class VideoStabilizer implements MatrixTransformation {
                 int index=decoder.dequeueOutputBuffer(info,10000);
                 if(index>=0){idle=0;outputDone=(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0;
                     try{if(info.size>0&&info.presentationTimeUs>=startUs&&info.presentationTimeUs<endUs&&(timestamps.isEmpty()||info.presentationTimeUs-startUs>timestamps.get(timestamps.size()-1))){
-                        Mat gray;try(Image image=decoder.getOutputImage(index)){if(image==null)throw new IOException("Phone decoder cannot provide stabilization frames");gray=luma(image,rotation);}
-                        aw=gray.cols();ah=gray.rows();boolean gap=!timestamps.isEmpty() && StabilizationPath.captureGap(timestamps.get(timestamps.size()-1),info.presentationTimeUs-startUs);
-                        float[] delta=previous==null||gap?null:road&&!hybrid?roadMotion(previous,gray):motion(previous,gray);
-                        if(previous!=null){attempted++;if(delta!=null){accepted++;float[] composed=StabilizationPath.compose(new float[]{x,y,angle},delta);x=composed[0];y=composed[1];angle=composed[2];}else{segment++;x=y=angle=0;}previous.release();}
-                        previous=gray;timestamps.add(info.presentationTimeUs-startUs);paths.add(new float[]{x,y,angle});deltas.add(delta);groups.add(segment);
+                        Mat gray=null;boolean transferred=false;
+                        try {
+                            try(Image image=decoder.getOutputImage(index)){if(image==null)throw new IOException("Phone decoder cannot provide stabilization frames");gray=luma(image,rotation);}
+                            aw=gray.cols();ah=gray.rows();boolean gap=!timestamps.isEmpty() && StabilizationPath.captureGap(timestamps.get(timestamps.size()-1),info.presentationTimeUs-startUs);
+                            float[] delta=previous==null||gap?null:road&&!hybrid?roadMotion(previous,gray):motion(previous,gray);
+                            if(previous!=null){attempted++;if(delta!=null){accepted++;float[] composed=StabilizationPath.compose(new float[]{x,y,angle},delta);x=composed[0];y=composed[1];angle=composed[2];}else{segment++;x=y=angle=0;}previous.release();}
+                            previous=gray;transferred=true;timestamps.add(info.presentationTimeUs-startUs);paths.add(new float[]{x,y,angle});deltas.add(delta);groups.add(segment);
+                        } finally { if(!transferred&&gray!=null)gray.release(); }
                         if(timestamps.size()>60000)throw new IOException("Too many frames; select a shorter social range");
                         if(timestamps.size()%30==0)progress.accept((int)(100*(info.presentationTimeUs-startUs)/Math.max(1,endUs-startUs)));
                     }}finally{decoder.releaseOutputBuffer(index,false);}
@@ -94,7 +97,7 @@ class VideoStabilizer implements MatrixTransformation {
                 }
             }catch(Exception error){if(report!=null)report.delete();android.util.Log.w("DashStabilizer","Motion report unavailable");}
             progress.accept(100);return new VideoStabilizer(times,correction,strength,aw,ah);
-        }finally{if(previous!=null)previous.release();if(decoder!=null){try{decoder.stop();}finally{decoder.release();}}extractor.release();}
+        }finally{if(previous!=null)previous.release();try{if(decoder!=null){try{decoder.stop();}catch(RuntimeException ignored){}finally{decoder.release();}}}finally{extractor.release();}}
     }
     private static Mat luma(Image image,int rotation){
         android.graphics.Rect crop=image.getCropRect();int width=640,height=Math.max(1,crop.height()*width/crop.width());

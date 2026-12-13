@@ -52,9 +52,10 @@ final class ReleaseUpdater {
                 File folder = new File(activity.getCacheDir(), "updates");
                 if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Cannot prepare update storage");
                 File apk = new File(folder, APK);
+                File temporary = new File(folder, APK + ".part");
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
                 HttpURLConnection c = connection(apkUrl);
-                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(apk)) {
+                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(temporary)) {
                     byte[] buffer = new byte[8192]; int n; long size = 0;
                     while ((n = in.read(buffer)) != -1) {
                         size += n;
@@ -64,8 +65,11 @@ final class ReleaseUpdater {
                 } finally { c.disconnect(); }
                 StringBuilder actual = new StringBuilder();
                 for (byte b : digest.digest()) actual.append(String.format(Locale.ROOT, "%02x", b & 255));
-                if (!hash.equalsIgnoreCase(actual.toString())) { apk.delete(); throw new SecurityException("APK checksum mismatch"); }
-                validateIdentity(apk, code);
+                if (!hash.equalsIgnoreCase(actual.toString())) throw new SecurityException("APK checksum mismatch");
+                validateIdentity(temporary, code);
+                java.nio.file.Files.move(temporary.toPath(), apk.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 activity.runOnUiThread(() -> {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     new AlertDialog.Builder(activity).setTitle("RideDeck Dash update")
@@ -74,7 +78,12 @@ final class ReleaseUpdater {
                 });
             } catch (FileNotFoundException e) { message("No stable release is published yet."); }
             catch (Exception e) { message("Update unavailable: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())); }
-            finally { activity.runOnUiThread(() -> { button.setEnabled(true); button.setText("Check for updates"); }); }
+            finally {
+                File folder = new File(activity.getCacheDir(), "updates");
+                File temporary = new File(folder, APK + ".part");
+                if (temporary.exists()) temporary.delete();
+                activity.runOnUiThread(() -> { button.setEnabled(true); button.setText("Check for updates"); });
+            }
         }, "dash-update").start();
     }
     static int versionCode(String tag) { return ReleaseVersionPolicy.encoded(tag); }
